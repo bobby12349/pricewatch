@@ -26,7 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA_FILES = [ROOT / "data" / "price-history.json", ROOT / "public" / "data" / "price-history.json"]
 
-PDF_URL = "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Executive-Summary-SPI-Report_{d}.pdf"
+# PBS has used several file names for the same weekly report. It switched to
+# "SPI-Executive-Summary-Report_" from the week ended 10 Dec 2026, so try each.
+PDF_URLS = [
+    "https://www.pbs.gov.pk/wp-content/uploads/2020/07/SPI-Executive-Summary-Report_{d}.pdf",
+    "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Executive-Summary-SPI-Report_{d}.pdf",
+    "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Excecutive-Summary-SPI-Report_{d}.pdf",
+]
+# If the newest stored PBS week is older than this, a report has almost
+# certainly been missed: fail the run so it shows red on the Actions tab
+# instead of passing quietly.
+STALE_AFTER_DAYS = 10
 SOURCE_NAME = "Pakistan Bureau of Statistics"
 
 # (site good name, regex anchor in the PBS table, divisor to convert to site unit,
@@ -212,12 +222,17 @@ def main():
         for slot, cand in candidate_reports(last, today):
             if slot in done_slots:
                 continue
-            url = PDF_URL.format(d=cand.strftime("%d.%m.%Y"))
-            try:
-                data = fetch(url)
-            except Exception as e:
-                continue
-            if not data.startswith(b"%PDF"):
+            data = url = None
+            for pattern in PDF_URLS:
+                u = pattern.format(d=cand.strftime("%d.%m.%Y"))
+                try:
+                    d = fetch(u)
+                except Exception:
+                    continue
+                if d.startswith(b"%PDF"):
+                    data, url = d, u
+                    break
+            if data is None:
                 continue
             log(f"Found report {cand}: {url}")
             text = pdf_text(data)
@@ -230,6 +245,12 @@ def main():
             done_slots.add(slot)
 
     if total == 0:
+        if not args.text:
+            age = (dt.date.today() - last).days
+            if age > STALE_AFTER_DAYS:
+                log(f"No PBS report found, and the newest stored week ({last}) is {age} days old.")
+                log("PBS may have changed the report's file name again; check its SPI page.")
+                sys.exit(1)
         log("No new PBS data.")
         return
     rows.sort(key=lambda r: (r["date"], r.get("priority", 500), r["good"]))
