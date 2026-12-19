@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Visit stats</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#15181d; --mute:#6b7280; --line:#e5e7eb; --bar:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --ink:#eef0f3; --mute:#9aa3af; --line:#272b33; --bar:#60a5fa; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:960px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--mute); margin:0 0 20px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .k { color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-size:28px; font-weight:650; font-variant-numeric:tabular-nums; margin-top:2px; }
+  h2 { font-size:14px; margin:0 0 10px; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; margin-top:12px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:6px 0; border-top:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; color:var(--mute); }
+  td.l { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; }
+  svg { width:100%; height:160px; display:block; }
+  .axis { fill:var(--mute); font-size:10px; }
+  form { display:flex; gap:8px; max-width:360px; }
+  input, button { font:inherit; padding:9px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  button { background:var(--bar); border-color:var(--bar); color:#fff; cursor:pointer; }
+  .err { color:#dc2626; margin-top:8px; font-size:13px; }
+  .hidden { display:none; }
+  .link { color:var(--mute); font-size:12px; background:none; border:none; padding:0; text-decoration:underline; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Visit stats</h1>
+  <p class="sub" id="sub">Lifetime counts, kept forever. Bots and your own visits from this browser are not counted.</p>
+
+  <section id="login">
+    <form id="f">
+      <input id="pw" type="password" placeholder="Stats password" autocomplete="current-password" required />
+      <button type="submit">Unlock</button>
+    </form>
+    <div class="err" id="err"></div>
+  </section>
+
+  <section id="data" class="hidden">
+    <div class="grid">
+      <div class="card"><div class="k">Lifetime visits</div><div class="v" id="total">0</div></div>
+      <div class="card"><div class="k">Unique visitors</div><div class="v" id="uv">0</div></div>
+      <div class="card"><div class="k">This month</div><div class="v" id="month">0</div></div>
+      <div class="card"><div class="k">Today</div><div class="v" id="today">0</div></div>
+    </div>
+    <div class="card">
+      <h2>Visits per day, last 90 days</h2>
+      <svg id="chart" viewBox="0 0 900 160" preserveAspectRatio="none" role="img" aria-label="Daily visits chart"></svg>
+    </div>
+    <div class="cols">
+      <div class="card"><h2>By month</h2><table id="monthly"></table></div>
+      <div class="card"><h2>Top pages</h2><table id="pages"></table></div>
+      <div class="card"><h2>Where visitors came from</h2><table id="refs"></table></div>
+      <div class="card"><h2>Countries</h2><table id="countries"></table></div>
+    </div>
+    <p class="sub" style="margin-top:16px"><button class="link" id="out">Lock</button></p>
+  </section>
+</main>
+<script>
+(function () {
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  // Visiting this page marks this browser as the owner's, so its visits stop counting.
+  store.set('vc_ignore', '1');
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n) { return Number(n || 0).toLocaleString(); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function rows(id, list, label) {
+    $(id).innerHTML = list.length ? list.map(function (r) {
+      return '<tr><td class="l" title="' + esc(r[0]) + '">' + esc(label ? label(r[0]) : r[0]) + '</td><td class="n">' + fmt(r[1]) + '</td></tr>';
+    }).join('') : '<tr><td class="l">No data yet</td><td></td></tr>';
+  }
+  function chart(daily) {
+    var max = Math.max.apply(null, daily.map(function (d) { return d[1]; }).concat([1]));
+    var w = 900 / daily.length, h = 140, out = '';
+    daily.forEach(function (d, i) {
+      var bh = Math.round((d[1] / max) * (h - 4));
+      out += '<rect x="' + (i * w + 1).toFixed(1) + '" y="' + (h - bh) + '" width="' + (w - 2).toFixed(1) + '" height="' + bh + '" fill="var(--bar)" rx="1"><title>' + d[0] + ': ' + d[1] + '</title></rect>';
+    });
+    out += '<text class="axis" x="0" y="156">' + daily[0][0] + '</text>';
+    out += '<text class="axis" x="900" y="156" text-anchor="end">' + daily[daily.length - 1][0] + '</text>';
+    out += '<text class="axis" x="0" y="10">' + fmt(max) + '</text>';
+    $('chart').innerHTML = out;
+  }
+  function render(d) {
+    $('login').classList.add('hidden');
+    $('data').classList.remove('hidden');
+    $('title').textContent = 'Visit stats: ' + location.hostname;
+    $('sub').textContent = 'Counting since ' + (d.since || 'today') + '. Bots and your own visits from this browser are not counted.';
+    $('total').textContent = fmt(d.total);
+    $('uv').textContent = fmt(d.uniqueVisitors);
+    $('today').textContent = fmt(d.today);
+    var m = d.monthly.length ? d.monthly[d.monthly.length - 1][1] : 0;
+    $('month').textContent = fmt(m);
+    chart(d.daily);
+    rows('monthly', d.monthly.slice().reverse());
+    rows('pages', d.pages);
+    rows('refs', d.referrers);
+    rows('countries', d.countries, function (c) { return c === '??' ? 'Unknown' : c; });
+  }
+  function load(pw) {
+    $('err').textContent = '';
+    fetch('/api/stats', { headers: { 'x-stats-key': pw }, cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) { store.del('vc_key'); $('login').classList.remove('hidden'); $('data').classList.add('hidden'); $('err').textContent = x.j.error || 'Could not load stats'; return; }
+        store.set('vc_key', pw); render(x.j);
+      })
+      .catch(function () { $('err').textContent = 'Network error, try again'; });
+  }
+  $('f').addEventListener('submit', function (e) { e.preventDefault(); load($('pw').value); });
+  $('out').addEventListener('click', function () { store.del('vc_key'); location.reload(); });
+  var saved = store.get('vc_key');
+  if (saved) load(saved);
+})();
+</script>
+</body>
+</html>
