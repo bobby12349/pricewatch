@@ -31,14 +31,11 @@
   .err { color:#dc2626; margin-top:8px; font-size:13px; }
   .hidden { display:none; }
   .link { color:var(--mute); font-size:12px; background:none; border:none; padding:0; text-decoration:underline; cursor:pointer; }
-  #tabs button { font:inherit; font-weight:600; font-size:14px; padding:7px 14px; margin-right:8px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
-  #tabs button[aria-pressed="true"] { background:var(--bar); border-color:var(--bar); color:#fff; }
 </style>
 </head>
 <body>
 <main>
   <h1 id="title">Visit stats</h1>
-  <div id="tabs" class="hidden" style="margin:0 0 14px"></div>
   <p class="sub" id="sub">Lifetime counts, kept forever. Bots and your own visits from this browser are not counted.</p>
 
   <section id="login">
@@ -102,7 +99,7 @@
   function render(d) {
     $('login').classList.add('hidden');
     $('data').classList.remove('hidden');
-    $('title').textContent = 'Visit stats: ' + d.site;
+    $('title').textContent = 'Visit stats: ' + location.hostname;
     $('sub').textContent = 'Counting since ' + (d.since || 'today') + '. Bots and your own visits from this browser are not counted.';
     $('total').textContent = fmt(d.total);
     $('uv').textContent = fmt(d.uniqueVisitors);
@@ -115,30 +112,20 @@
     rows('refs', d.referrers);
     rows('countries', d.countries, function (c) { return c === '??' ? 'Unknown' : c; });
   }
-  var site = (location.hash || '').replace('#', '') || '';
-  function tabs(list, current) {
-    $('tabs').classList.remove('hidden');
-    $('tabs').innerHTML = list.map(function (s) {
-      return '<button data-s="' + s + '" aria-pressed="' + (s === current) + '">' + s + '</button>';
-    }).join('');
-    Array.prototype.forEach.call($('tabs').querySelectorAll('button'), function (b) {
-      b.addEventListener('click', function () { site = b.dataset.s; location.hash = site; load(store.get('vc_key'), site); });
-    });
-  }
-  function load(pw, which) {
+  function load(pw) {
     $('err').textContent = '';
-    fetch('/api/stats' + (which ? '?site=' + encodeURIComponent(which) : ''), { headers: { 'x-stats-key': pw }, cache: 'no-store' })
+    fetch('/api/stats', { headers: { 'x-stats-key': pw }, cache: 'no-store' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
         if (!x.ok) { store.del('vc_key'); $('login').classList.remove('hidden'); $('data').classList.add('hidden'); $('err').textContent = x.j.error || 'Could not load stats'; return; }
-        store.set('vc_key', pw); if (x.j.sites) tabs(x.j.sites, x.j.site); render(x.j);
+        store.set('vc_key', pw); render(x.j);
       })
       .catch(function () { $('err').textContent = 'Network error, try again'; });
   }
-  $('f').addEventListener('submit', function (e) { e.preventDefault(); load($('pw').value, site); });
+  $('f').addEventListener('submit', function (e) { e.preventDefault(); load($('pw').value); });
   $('out').addEventListener('click', function () { store.del('vc_key'); location.reload(); });
   var saved = store.get('vc_key');
-  if (saved) load(saved, site);
+  if (saved) load(saved);
 })();
 </script>
 </body>

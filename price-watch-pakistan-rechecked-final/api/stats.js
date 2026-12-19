@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const { pipeline, json, pkDate } = require('./_redis');
-const SITES = ['pricewatch', 'majorly'];
+const SITE = 'pricewatch';
 
 function sameSecret(a, b) {
   const x = crypto.createHash('sha256').update(String(a)).digest();
@@ -18,11 +18,8 @@ module.exports = async function handler(req, res) {
   if (!pass) return json(res, 503, { error: 'Set STATS_PASSWORD in Vercel to unlock stats' });
   const given = req.headers['x-stats-key'] || '';
   if (!given || !sameSecret(given, pass)) return json(res, 401, { error: 'Wrong password' });
-  const url = new URL(req.url, 'http://x');
-  const site = String(url.searchParams.get('site') || SITES[0]);
-  if (!SITES.includes(site)) return json(res, 400, { error: 'Unknown site' });
   try {
-    const k = `v:${site}`;
+    const k = `v:${SITE}`;
     const now = new Date();
     const days = [];
     for (let i = 89; i >= 0; i--) days.push(pkDate(new Date(now.getTime() - i * 86400000)));
@@ -41,8 +38,7 @@ module.exports = async function handler(req, res) {
     const monthKeys = (r[8] || []).sort();
     const monthVals = monthKeys.length ? (await pipeline([['MGET', ...monthKeys]]))[0] : [];
     return json(res, 200, {
-      site,
-      sites: SITES,
+      site: SITE,
       since: r[2],
       total: Number(r[0] || 0),
       uniqueVisitors: Number(r[1] || 0),
